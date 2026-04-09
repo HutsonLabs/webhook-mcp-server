@@ -1,0 +1,91 @@
+#!/usr/bin/env node
+/**
+ * webhook-mcp-server
+ *
+ * An extensible inbound webhook MCP server. It runs two services:
+ *
+ *   1. An Express HTTP server (port 3100 by default) that receives
+ *      webhook POSTs from external services (Roam, HubSpot, GitHub, etc.)
+ *
+ *   2. An MCP server (stdio or streamable HTTP) that exposes tools for
+ *      listing handlers, viewing the event log, toggling handlers,
+ *      and simulating test events.
+ *
+ * To add a new event source:
+ *   1. Create a handler in src/handlers/ implementing EventHandler
+ *   2. Import it here and register it with the registry
+ *   3. If needed, add a classifier branch in router.ts
+ *
+ * Environment variables:
+ *   WEBHOOK_PORT  — inbound webhook port (default 3100)
+ *   MCP_PORT      — MCP HTTP transport port (default 3101, only used with TRANSPORT=http)
+ *   TRANSPORT     — "stdio" (default) or "http"
+ */
+
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import express from "express";
+
+import { HandlerRegistry } from "./registry.js";
+import { EventRouter } from "./router.js";
+import { startWebhookServer } from "./services/webhook-server.js";
+import { registerWebhookTools } from "./tools/webhook-tools.js";
+import { MCP_PORT } from "./constants.js";
+
+// Import handlers
+import { roamRecordingHandler } from "./handlers/index.js";
+
+// ── Bootstrap ────────────────────────────────────────────
+const registry = new HandlerRegistry();
+const router = new EventRouter(registry);
+
+// Register handlers (add new ones here as you build them)
+registry.register(roamRecordingHandler);
+
+// Create MCP server
+const mcpServer = new McpServer({
+  name: "webhook-mcp-server",
+  version: "1.0.0",
+});
+
+// Register MCP tools
+registerWebhookTools(mcpServer, registry, router);
+
+// ── Start services ──────────────────────────────────────────────
+
+// Always start the webhook HTTP receiver
+startWebhookServer(router);
+
+// Start MCP transport
+const transport = process.env.TRANSPORT || "stdio";
+
+if (transport === "http") {
+  const app = express();
+  app.use(express.json());
+
+  app.post("/mcp", async (req, res) => {
+    const mcpTransport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true,
+    });
+    res.on("close", () => mcpTransport.close());
+    await mcpServer.connect(mcpTransport);
+    await mcpTransport.handleRequest(req, res, req.body);
+  });
+
+  app.listen(MCP_PORT, () => {
+    console.error(
+      `[mcp] MCP server running on http://localhost:${MCP_PORT}/mcp`
+    );
+  });
+} else {
+  const stdioTransport = new StdioServerTransport();
+  mcpServer.connect(stdioTransport).then(() => {
+    console.error("[mcp] MCP server running via stdio");
+  });
+}
+
+console.error("[webhook-mcp-server] Started with handlers:",
+  registry.listAll().map(h => `${h.id} (${h.source}:${h.event})`).join(", ")
+);

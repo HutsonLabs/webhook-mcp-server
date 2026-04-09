@@ -1,0 +1,24 @@
+{
+  "name": "webhook-mcp-server",
+  "version": "1.0.0",
+  "description": "Extensible inbound webhook MCP server — receives events from external services (Roam, HubSpot, GitHub, etc.) and routes them to registered handlers.",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "start": "bun dist/index.js",
+    "dev": "bun --watch src/index.ts",
+    "build": "bun run tsc",
+    "clean": "rm -rf dist",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.6.1",
+    "express": "^4.21.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  }
+}
