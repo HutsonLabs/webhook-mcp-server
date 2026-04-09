@@ -3,7 +3,7 @@ export interface EventKey {
   /** Service name, e.g. "roam", "hubspot", "github" */
   source: string;
   /** Event type, e.g. "recording.complete", "deal.stage_change" */
-  K…F8qº string;
+  event: string;
 }
 
 /** A raw inbound webhook payload after initial parsing */
@@ -13,11 +13,76 @@ export interface WebhookEvent {
   /** When the event was received (ISO 8601) */
   receivedAt: string;
   /** Parsed source + event key */
-  
-  ›Æ„Ä°bqek\Äü¨(€¼¨¨!QQ@¡•…‘•ÉÌ™É½´Ñ¡”¥¹‰½Õ¹É•ÅÕ•ÍĞ€¡±½İ•É…Í•­•åÌ¤€¨¼(€¡•…‘•ÉÌèI•½ÉñÍÑÉ¥¹œ°ÍÑÉ¥¹œøì)ô((¼¨¨=ÕÑ½µ”½˜ÁÉ½•ÍÍ¥¹œ…¸•Ù•¹ĞÑ¡É½Õ „¡…¹‘±•È€¨¼)•ÇYPcAu¥•È°€¡±•Ğµ•ÍÍ…”èÍÑÉ¥¹œì‘…Ñ„üèI•½ÉñÍÑÉ¥¹œ°Õ¹­¹½İ¸øô(€ğìÍÕ•ÍÌè™…±Í”ì•ÉÉ½ÈèÍÑÉ¥¹œìôì((¼¨¨É•¥ÍÑ•É•¡…¹‘±•ÈÑ¡…ĞÁÉ½•ÍÍ•Ì„ÍÁ•¥™¥Œ•Ù•¹ĞÑåÁ”€¨¼)•ÁT$4E4Ù•¹Ñ!…¹‘±•Èì(€‚ì€€ü…U¹¥ÅÕ”¡…¹‘±•È%°”¹œ¸€‰É½…´µÉ•½É‘¥¹œµÍÕµµ…Éäˆ€¨¼(€¥èÍÑÉ¥¹œì(€€¼¨¨!Õµ…¸µÉ•…‘…‰±”¹…µ”€¨¼(€¹…µ”èÍÑÉ¥¹œì(€€¼¨¨•ÍÉ¥ÁÑ¥½¸½˜İ¡…ĞÑ¡¥Ì¡…¹‘±•È‘½•Ì€¨¼(€‘•ÍÉ¥ÁÑ¥½¸èÍÑÉ¥¹œì(€€¼¨¨Q¡”•Ù•¹Ğ­•äÑ¡¥Ì¡…¹‘±•ÈÉ•ÍÁ½¹‘ÌÑ¼€¨¼(€•Ù•¹Ñ-•äèÙ•¹Ñ-•äì(€€¼¨¨]¡•Ñ¡•ÈÑ¡¥Ì¡…¹‘±•È¥ÌÕÉÉ•¹Ñ±ä…Ñ¥Ù”€¨¼(€•¹…‰±•è‰½½±•…¸ì(€€¼¨¨Q¡”™Õ¹Ñ¥½¸Ñ¡…ĞÁÉ½•ÍÍ•ÌÑ¡”•Ù•¹Ğ€¨¼(€•á•ÕÑ”è€¡•Ù•¹Ğè]•‰¡½½­Ù•¹Ğ¤€ôøAÉ½µ¥Í”ñ!…¹‘±•ÉI•ÍÕ±Ğøì)ô($¼¨¨A•ÉÍ¥ÍÑ•±½œ•¹ÑÉä™½È„ÁÉ½•ÍÍ••Ù•¹Ğ€¨¼)•ÁT$4E4Ù•¹Ñ1½¹ÑÉäì(€•Ù•¹Ñ%èÍÑÉ¥¹œì(€É••¥Ù•‘ĞèÍÑÉ¥¹œì(€­•äèÙ•¹Ñ-•äì(€¡…¹‘±•É%èÍÑÉ¥¹œì(€É•ÍÕ±Ğè!…¹‘±•ÉI•ÍÕ±Ğì(€‘ÕÉ…Ñ¥½¹5Ìè¹Õµ‰•Èì)ô((¼¨¨MÕµµ…Éä¥¹™¼…‰½ÕĞ„É•¥ÍÑ•É•¡…¹‘±•È€¡™½È5%ÛÛİ]]
-HˆÛÛœİPÔÔÔ•H\œÙR[
-›ØÙ\ÜË™[‹“PÔÔÔ•ŒÌLH‹L
-NÂ‚‹ÊŠˆX^]™[ÙÈ[šY\ÈÙ\[ˆY[[ÜH
-‹Â™^ÜÛÛœİPVÑU‘S•ÓÑÈHLÂ‚‹ÊŠˆX^™\ÜÛœÙHÚ^™H›ÜˆPÔÛÛİ]]È
-‹Â™^ÜÛÛœİÒTPÕT—ÓSRUHLÂ‚‹ÊŠˆPPÈXY\ˆ˜[YH›ÜˆÙXšÛÚÈÚYÛ˜]\™H™\šYšXØ][Ûˆ
-‹Â™\BCDSHÒQÓUT‘WÒPQTˆH]ÙXšÛÚË\ÚYÛ˜]\™H
+  key: EventKey;
+  /** Raw payload body from the webhook */
+  payload: Record<string, unknown>;
+  /** HTTP headers from the inbound request (lowercased keys) */
+  headers: Record<string, string>;
+}
+
+/** Outcome of processing an event through a handler */
+export type HandlerResult =
+  | { success: true; message: string; data?: Record<string, unknown> }
+  | { success: false; error: string };
+
+/** Configuration for a scheduled task to trigger after a handler runs */
+export interface TaskTrigger {
+  /** The Cowork scheduled task ID (e.g. "roam-to-hubspot") */
+  taskId: string;
+  /** Optional extra context appended to the task prompt */
+  contextTemplate?: string;
+}
+
+/** A registered handler that processes a specific event type */
+export interface EventHandler {
+  /** Unique handler ID, e.g. "roam-recording-summary" */
+  id: string;
+  /** Human-readable name */
+  name: string;
+  /** Description of what this handler does */
+  description: string;
+  /** The event key this handler responds to */
+  eventKey: EventKey;
+  /** Whether this handler is currently active */
+  enabled: boolean;
+  /**
+   * Scheduled tasks to trigger after this handler runs successfully.
+   * Each entry maps to a Cowork scheduled task ID that will be invoked
+   * via `claude -p` with the event payload as context.
+   */
+  triggers?: TaskTrigger[];
+  /** The function that processes the event */
+  execute: (event: WebhookEvent) => Promise<HandlerResult>;
+}
+
+/** Persisted log entry for a processed event */
+export interface EventLogEntry {
+  eventId: string;
+  receivedAt: string;
+  key: EventKey;
+  handlerId: string;
+  result: HandlerResult;
+  durationMs: number;
+}
+
+/** Summary info about a registered handler (for MCP tool output) */
+export interface HandlerInfo {
+  id: string;
+  name: string;
+  description: string;
+  source: string;
+  event: string;
+  enabled: boolean;
+  triggers: string[];
+}
+
+/** Log entry for a triggered task */
+export interface TaskTriggerLog {
+  eventId: string;
+  handlerId: string;
+  taskId: string;
+  triggeredAt: string;
+  pid: number;
+  status: "spawned" | "completed" | "failed";
+  error?: string;
+}

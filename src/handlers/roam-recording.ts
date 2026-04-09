@@ -1,1 +1,76 @@
-import type { EventHandler, WebhookEvent, HandlerResult } from \"../types.js\";\n\n/**\n * Handler: roam-recording-summary\n *\n * Triggered when Roam fires a \"recording.complete\" webhook.\n * Logs the event and returns a structured result with meeting metadata\n * that downstream automations (Cowork scheduled tasks, etc.) can act on.\n *\n * In a full integration this would:\n *   1. Pull the transcript via Roam API\n *   2. Match to a Google Calendar event\n *   3. Create a HubSpot note attached to external participants\n *   4. Draft a Gmail summary\n *\n * For now it captures the payload and signals that downstream\n * processing should begin — the actual workflow is handled by\n * the Cowork scheduled task / skill that consumes this server's \n * event log via the MCP tools.\n */\nexport const roamRecordingHandler: EventHandler = {\n  id: \"roam-recording-summary\",\n  name: \"Roam Recording → Meeting Summary\",\n  description:\n    \"Captures Roam recording.complete events and surfaces them for \" +\n    \"downstream processing (HubSpot note creation, Gmail draft, etc.).\",\n  eventKey: {source: \"roam\", event: \"recording.complete\"},\n  enabled: true,\n\n  async execute(event: WebhookEvent): Promise<HandlerResult> {\n    const payload = event.payload;\n\n    // Extract common Roam recording fields (shape may vary by Roam API version)\n    const meetingId =\n      (payload[\"meetingId\"] as string) ??\n      (payload[\"meeting_id\"] as string) ??\n      \"unknown\";\n    const meetingName =\n      (payload[\"meetingName\"] as string) ??\n      (payload[\"topic\"] as string) ??\n      \"Untitled Meeting\";\n    const recordingUrl =\n      (payload[\"recordingUrl\"] as string) ??\n      (payload[\"recording_url\"] as string) ??\n      undefined;\n    const duration =\n      (payload[\"duration\"] as number) ??\n      (payload[\"durationSeconds\"] as number) ??\n      undefined;\n\n    const participants: string[] = [];\n    if (Array.isArray(payload[\"participants\"])) {\n      for (const p of payload[\"participants\"] as unknown[]) {\n        if (typeof p === \"string\") participants.push(p);\n        else if (p && typeof p === \"object\" && \"email\" in p)\n          participants.push((p as { email: string }).email);\n      }\n    }\n\n    console.error(\n      `[roam-handler] Recording complete: \"${meetingName}\" (${meetingId})`\n    );\n\n    return {\n      success: true,\n      message: `Captured Roam recording for \"${meetingName}\". Ready for downstream processing.`,\n      data: {\n        meetingId,\n        meetingName,\n        recordingUrl,\n        duration,\n        participants,\n        receivedAt: event.receivedAt,\n      },\n    };\n  },\n};
+import type { EventHandler, WebhookEvent, HandlerResult } from "../types.js";
+
+/**
+ * Handler: roam-recording-summary
+ *
+ * Triggered when Roam fires a "recording.complete" webhook.
+ * Captures the event payload with meeting metadata, then automatically
+ * triggers the "roam-to-hubspot" scheduled task via `claude -p`.
+ * That task handles the full workflow: pull transcript, match to
+ * Google Calendar, create HubSpot notes, and draft a Gmail follow-up.
+ */
+export const roamRecordingHandler: EventHandler = {
+  id: "roam-recording-summary",
+  name: "Roam Recording → Meeting Summary",
+  description:
+    "Captures Roam recording.complete events and triggers the " +
+    "roam-to-hubspot scheduled task to create HubSpot notes and draft Gmail follow-ups.",
+  eventKey: { source: "roam", event: "recording.complete" },
+  enabled: true,
+  triggers: [
+    {
+      taskId: "roam-to-hubspot",
+      contextTemplate:
+        "This was triggered by a Roam recording.complete webhook for event {{eventId}}. " +
+        "Process the most recent Roam recording that matches this event.",
+    },
+  ],
+
+  async execute(event: WebhookEvent): Promise<HandlerResult> {
+    const payload = event.payload;
+
+    // Extract common Roam recording fields (shape may vary by Roam API version)
+    const meetingId =
+      (payload["meetingId"] as string) ??
+      (payload["meeting_id"] as string) ??
+      "unknown";
+    const meetingName =
+      (payload["meetingName"] as string) ??
+      (payload["topic"] as string) ??
+      "Untitled Meeting";
+    const recordingUrl =
+      (payload["recordingUrl"] as string) ??
+      (payload["recording_url"] as string) ??
+      undefined;
+    const duration =
+      (payload["duration"] as number) ??
+      (payload["durationSeconds"] as number) ??
+      undefined;
+
+    const participants: string[] = [];
+    if (Array.isArray(payload["participants"])) {
+      for (const p of payload["participants"] as unknown[]) {
+        if (typeof p === "string") participants.push(p);
+        else if (p && typeof p === "object" && "email" in p)
+          participants.push((p as { email: string }).email);
+      }
+    }
+
+    console.error(
+      `[roam-handler] Recording complete: "${meetingName}" (${meetingId})`
+    );
+
+    return {
+      success: true,
+      message: `Captured Roam recording for "${meetingName}". Ready for downstream processing.`,
+      data: {
+        meetingId,
+        meetingName,
+        recordingUrl,
+        duration,
+        participants,
+        receivedAt: event.receivedAt,
+      },
+    };
+  },
+};

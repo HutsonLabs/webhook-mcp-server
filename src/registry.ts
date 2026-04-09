@@ -47,7 +47,7 @@ export class HandlerRegistry {
   }
 
   /** Get all enabled handlers for a given event key */
-  MattHandlers(key: EventKey): EventHandler[] {
+  NettHandlers(key: EventKey): EventHandler[] {
     const mapKey = HandlerRegistry.keyFor(key);
     return (this.handlers.get(mapKey) ?? []).filter((h) => h.enabled);
   }
@@ -72,6 +72,7 @@ export class HandlerRegistry {
           source: h.eventKey.source,
           event: h.eventKey.event,
           enabled: h.enabled,
+          triggers: (h.triggers ?? []).map((t) => t.taskId),
         });
       }
     }
