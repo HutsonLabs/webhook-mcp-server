@@ -1,6 +1,7 @@
-import express from \"express\";
-import type { EventRouter } from \"../router.js\";
-import { WEBHOOK_PORT } from \"../constants.js\";
+import express from "express";
+import type { Server } from "node:http";
+import type { EventRouter } from "../router.js";
+import { WEBHOOK_PORT } from "../constants.js";
 
 /**
  * Lightweight Express server that receives inbound webhook POSTs
@@ -9,14 +10,14 @@ import { WEBHOOK_PORT } from \"../constants.js\";
  * Routes:
  *   POST /webhook           – universal inbound endpoint
  *   POST /webhook/:source   – source-hinted endpoint (sets x-webhook-source header)
- *   GET  /health          ∃ health check
+ *   GET  /health            – health check
  */
-export function startWebhookServer(router: EventRouter): void {
+export function startWebhookServer(router: EventRouter): Promise<Server> {
   const app = express();
-  app.use(express.json({ limit: \"1mb\" }));
+  app.use(express.json({ limit: "1mb" }));
 
   // Universal endpoint
-  app.post(\"/webhook\", async (req, res) => {
+  app.post("/webhook", async (req, res) => {
     try {
       const headers = normalizeHeaders(req.headers);
       const { event, results } = await router.process(
@@ -35,16 +36,16 @@ export function startWebhookServer(router: EventRouter): void {
         })),
       });
     } catch (err) {
-      console.error(\"[webhook] Error processing event:\", err);
-      res.status(500).json({ error: \"Internal processing error\" });
+      console.error("[webhook] Error processing event:", err);
+      res.status(500).json({ error: "Internal processing error" });
     }
   });
 
   // Source-hinted endpoint: POST /webhook/roam, /webhook/github, etc.
-  app.post(\"/webhook/:source\", async (req, res) => {
+  app.post("/webhook/:source", async (req, res) => {
     try {
       const headers = normalizeHeaders(req.headers);
-      headers[\"x-webhook-source\"] = req.params.source;
+      headers["x-webhook-source"] = req.params.source;
       const { event, results } = await router.process(
         req.body as Record<string, unknown>,
         headers
@@ -61,20 +62,36 @@ export function startWebhookServer(router: EventRouter): void {
         })),
       });
     } catch (err) {
-      console.error(\"[webhook] Error processing event:\", err);
-      res.status(500).json({ error: \"Internal processing error\" });
+      console.error("[webhook] Error processing event:", err);
+      res.status(500).json({ error: "Internal processing error" });
     }
   });
 
   // Health check
-  app.get(\"/health\", (_req, res) => {
-    res.status(200).json({ status: \"ok\", uptime: process.uptime() });
+  app.get("/health", (_req, res) => {
+    res.status(200).json({ status: "ok", uptime: process.uptime() });
   });
 
-  app.listen(WEBHOOK_PORT, () => {
-    console.error(
-      `[webhook] Inbound webhook server listening on http://localhost:${WEBHOOK_PORT}/webhook`
-    );
+  return new Promise<Server>((resolve, reject) => {
+    const server = app.listen(WEBHOOK_PORT, () => {
+      console.error(
+        `[webhook] Inbound webhook server listening on http://localhost:${WEBHOOK_PORT}/webhook`
+      );
+      resolve(server);
+    });
+
+    server.on("error", (err: NodeJS.ErrnoException) => {
+      if (err.code === "EADDRINUSE") {
+        console.error(
+          `[webhook] Port ${WEBHOOK_PORT} is already in use. The webhook HTTP server could not start, ` +
+            `but the MCP server will continue running. Set WEBHOOK_PORT to use a different port.`
+        );
+        // Resolve without a server — MCP tools still work, only inbound webhooks are unavailable
+        resolve(undefined as unknown as Server);
+      } else {
+        reject(err);
+      }
+    });
   });
 }
 
@@ -85,16 +102,8 @@ function normalizeHeaders(
   const result: Record<string, string> = {};
   for (const [key, val] of Object.entries(raw)) {
     if (val !== undefined) {
-      result[key.toLowerCase()] = Array.isArray(val) ? val.join(\", \") : val;
+      result[key.toLowerCase()] = Array.isArray(val) ? val.join(", ") : val;
     }
   }
-  X  X  X this.handlers.values()).map( (h) => ({
-      id: h.id,
-      name: h.name,
-      description: h.description,
-      source: h.eventKey.source,
-      event: h.eventKey.event,
-      enabled: h.enabled,
-    }));
-  }
+  return result;
 }

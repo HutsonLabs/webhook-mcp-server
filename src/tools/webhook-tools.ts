@@ -265,9 +265,9 @@ Examples:
         structuredContent: output,
       };
     }
-  
-  +�bJS ONI CP�YORRET
-0�1-3K
+  );
+
+  // ── SERVER INFO ───────────────────────────────────────────
   server.registerTool(
     "webhook_server_info",
     {

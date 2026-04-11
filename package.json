@@ -7,7 +7,7 @@
   "scripts": {
     "start": "bun dist/index.js",
     "dev": "bun --watch src/index.ts",
-    "build": "bun run tsc",
+    "build": "bunx tsc",
     "clean": "rm -rf dist",
     "typecheck": "tsc --noEmit"
   },

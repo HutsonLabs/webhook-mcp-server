@@ -220,6 +220,23 @@ type HandlerResult =
 | `MCP_PORT` | `3101` | MCP HTTP transport port (when `TRANSPORT=http`) |
 | `TRANSPORT` | `stdio` | MCP transport: `stdio` or `http` |
 
+## Claude Desktop Setup
+
+Add the following to your `claude_desktop_config.json` (typically at `~/Library/Application Support/Claude/claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "webhook-mcp-server": {
+      "command": "bun",
+      "args": ["/your/full/path/webhook-mcp-server/dist/index.js"]
+    }
+  }
+}
+```
+
+Restart Claude Desktop after saving. The `webhook_*` MCP tools should then appear.
+
 ## Connecting to Roam
 
 1. In your Roam workspace settings, add a webhook URL: `http://your-server:3100/webhook/roam`

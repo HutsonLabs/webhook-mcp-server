@@ -22,6 +22,7 @@
  *   TRANSPORT     — "stdio" (default) or "http"
  */
 
+import type { Server } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -34,7 +35,7 @@ import { registerWebhookTools } from "./tools/webhook-tools.js";
 import { MCP_PORT } from "./constants.js";
 
 // Import handlers
-import { roamRecordingHandler } from "./handlers/index.js";
+import { roamRecordingHandler, jiraKbRevisionHandler } from "./handlers/index.js";
 
 // ── Bootstrap ────────────────────────────────────────────
 const registry = new HandlerRegistry();
@@ -42,6 +43,7 @@ const router = new EventRouter(registry);
 
 // Register handlers (add new ones here as you build them)
 registry.register(roamRecordingHandler);
+registry.register(jiraKbRevisionHandler);
 
 // Create MCP server
 const mcpServer = new McpServer({
@@ -54,38 +56,72 @@ registerWebhookTools(mcpServer, registry, router);
 
 // ── Start services ──────────────────────────────────────────────
 
-// Always start the webhook HTTP receiver
-startWebhookServer(router);
+// Track servers for graceful shutdown
+let webhookServer: Server | undefined;
 
-// Start MCP transport
-const transport = process.env.TRANSPORT || "stdio";
+async function start(): Promise<void> {
+  const transport = process.env.TRANSPORT || "stdio";
 
-if (transport === "http") {
-  const app = express();
-  app.use(express.json());
+  // 1. Connect MCP transport first (the primary service)
+  if (transport === "http") {
+    const app = express();
+    app.use(express.json());
 
-  app.post("/mcp", async (req, res) => {
-    const mcpTransport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      enableJsonResponse: true,
+    app.post("/mcp", async (req, res) => {
+      const mcpTransport = new StreamableHTTPServerTransport({
+        sessionIdGenerator: undefined,
+        enableJsonResponse: true,
+      });
+      res.on("close", () => mcpTransport.close());
+      await mcpServer.connect(mcpTransport);
+      await mcpTransport.handleRequest(req, res, req.body);
     });
-    res.on("close", () => mcpTransport.close());
-    await mcpServer.connect(mcpTransport);
-    await mcpTransport.handleRequest(req, res, req.body);
-  });
 
-  app.listen(MCP_PORT, () => {
-    console.error(
-      `[mcp] MCP server running on http://localhost:${MCP_PORT}/mcp`
-    );
-  });
-} else {
-  const stdioTransport = new StdioServerTransport();
-  mcpServer.connect(stdioTransport).then(() => {
+    app.listen(MCP_PORT, () => {
+      console.error(
+        `[mcp] MCP server running on http://localhost:${MCP_PORT}/mcp`
+      );
+    });
+  } else {
+    const stdioTransport = new StdioServerTransport();
+    await mcpServer.connect(stdioTransport);
     console.error("[mcp] MCP server running via stdio");
-  });
+  }
+
+  // 2. Start the webhook HTTP receiver after MCP is connected
+  webhookServer = await startWebhookServer(router);
+
+  // 3. Log registered handlers once, after everything is up
+  console.error(
+    "[webhook-mcp-server] Started with handlers:",
+    registry
+      .listAll()
+      .map((h) => `${h.id} (${h.source}:${h.event})`)
+      .join(", ")
+  );
 }
 
-console.error("[webhook-mcp-server] Started with handlers:",
-  registry.listAll().map(h => `${h.id} (${h.source}:${h.event})`).join(", ")
-);
+// ── Graceful shutdown ──────────────────────────────────────────
+function shutdown(): void {
+  console.error("[webhook-mcp-server] Shutting down...");
+
+  if (webhookServer) {
+    webhookServer.close(() => {
+      console.error("[webhook] HTTP server closed.");
+    });
+  }
+
+  // Close MCP server
+  mcpServer.close().catch(() => {});
+
+  // Give connections a moment to drain, then force exit
+  setTimeout(() => process.exit(0), 2000);
+}
+
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);
+
+start().catch((err) => {
+  console.error("[webhook-mcp-server] Fatal startup error:", err);
+  process.exit(1);
+});

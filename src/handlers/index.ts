@@ -1,1 +1,2 @@
-export { roamRecordingHandler } from \"./roam-recording.js\";
+export { roamRecordingHandler } from "./roam-recording.js";
+export { jiraKbRevisionHandler } from "./jira-kb-revision.js";
