@@ -1,11 +1,14 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { HandlerRegistry } from "../registry.js";
-import type { EventRouter } from "../router.js";
-import { WEBHOOK_PORT, CHARACTER_LIMIT } from "../constants.js";
+import type { WebhookOps } from "../services/webhook-ops.js";
+import { CHARACTER_LIMIT } from "../constants.js";
 
 /**
  * Register all MCP tools for webhook + handler management.
+ *
+ * Tools operate through the WebhookOps abstraction — when this instance
+ * is the primary, calls go directly to the local registry/router. When
+ * secondary, they proxy to the primary's HTTP API.
  *
  * Tools:
  *   webhook_list_handlers    — list all registered event handlers
@@ -14,11 +17,7 @@ import { WEBHOOK_PORT, CHARACTER_LIMIT } from "../constants.js";
  *   webhook_test_event       — simulate an inbound event for testing
  *   webhook_server_info      — show server status and endpoint URLs
  */
-export function registerWebhookTools(
-  server: McpServer,
-  registry: HandlerRegistry,
-  router: EventRouter
-): void {
+export function registerWebhookTools(server: McpServer, ops: WebhookOps): void {
   // ── LIST HANDLERS ─────────────────────────────────────────────
   server.registerTool(
     "webhook_list_handlers",
@@ -53,10 +52,12 @@ Examples:
       },
     },
     async () => {
-      const handlers = registry.listAll();
+      const handlers = await ops.listHandlers();
       const output = { handlers, total: handlers.length };
       return {
-        content: [{ type: "text" as const, text: JSON.stringify(output, null, 2) }],
+        content: [
+          { type: "text" as const, text: JSON.stringify(output, null, 2) },
+        ],
         structuredContent: output,
       };
     }
@@ -69,7 +70,9 @@ Examples:
         .string()
         .min(1)
         .describe("The unique ID of the handler to enable or disable"),
-      enabled: z.boolean().describe("Set to true to enable, false to disable"),
+      enabled: z
+        .boolean()
+        .describe("Set to true to enable, false to disable"),
     })
     .strict();
 
@@ -97,7 +100,7 @@ Examples:
       },
     },
     async (params: z.infer<typeof ToggleSchema>) => {
-      const success = registry.setEnabled(params.handler_id, params.enabled);
+      const success = await ops.toggleHandler(params.handler_id, params.enabled);
       const output = {
         handler_id: params.handler_id,
         enabled: params.enabled,
@@ -119,7 +122,9 @@ Examples:
       source: z
         .string()
         .optional()
-        .describe("Filter by source (e.g. 'roam', 'github'). Omit for all sources."),
+        .describe(
+          "Filter by source (e.g. 'roam', 'github'). Omit for all sources."
+        ),
       limit: z
         .number()
         .int()
@@ -165,7 +170,7 @@ Returns:
       },
     },
     async (params: z.infer<typeof EventLogSchema>) => {
-      const entries = router.getLog({
+      const entries = await ops.getEventLog({
         source: params.source,
         limit: params.limit,
       });
@@ -180,7 +185,11 @@ Returns:
         durationMs: e.durationMs,
       }));
 
-      let text = JSON.stringify({ entries: formatted, total: formatted.length }, null, 2);
+      let text = JSON.stringify(
+        { entries: formatted, total: formatted.length },
+        null,
+        2
+      );
       if (text.length > CHARACTER_LIMIT) {
         const trimmed = formatted.slice(0, Math.ceil(formatted.length / 2));
         text = JSON.stringify(
@@ -205,8 +214,14 @@ Returns:
   // ── TEST EVENT ────────────────────────────────────────────────
   const TestEventSchema = z
     .object({
-      source: z.string().min(1).describe("Source service name (e.g. 'roam')"),
-      event: z.string().min(1).describe("Event type (e.g. 'recording.complete')"),
+      source: z
+        .string()
+        .min(1)
+        .describe("Source service name (e.g. 'roam')"),
+      event: z
+        .string()
+        .min(1)
+        .describe("Event type (e.g. 'recording.complete')"),
       payload: z
         .record(z.unknown())
         .default({})
@@ -239,29 +254,15 @@ Examples:
       },
     },
     async (params: z.infer<typeof TestEventSchema>) => {
-      const headers: Record<string, string> = {
-        "x-webhook-source": params.source,
-        "x-webhook-event": params.event,
-        "x-test-event": "true",
-      };
-      const { event, results } = await router.process(
-        params.payload as Record<string, unknown>,
-        headers
+      const output = await ops.testEvent(
+        params.source,
+        params.event,
+        params.payload as Record<string, unknown>
       );
-      const output = {
-        eventId: event.id,
-        source: event.key.source,
-        event: event.key.event,
-        handlersRun: results.length,
-        results: results.map((r) => ({
-          handlerId: r.handlerId,
-          success: r.result.success,
-          message: r.result.success ? r.result.message : r.result.error,
-          data: r.result.success ? r.result.data : undefined,
-        })),
-      };
       return {
-        content: [{ type: "text" as const, text: JSON.stringify(output, null, 2) }],
+        content: [
+          { type: "text" as const, text: JSON.stringify(output, null, 2) },
+        ],
         structuredContent: output,
       };
     }
@@ -276,11 +277,13 @@ Examples:
 
 Returns:
   {
+    "role": "primary" | "secondary",
     "webhookEndpoint": string,
     "sourceEndpointPattern": string,
     "healthEndpoint": string,
     "registeredHandlers": number,
-    "uptimeSeconds": number
+    "uptimeSeconds": number,
+    "webhookServerActive": boolean
   }`,
       inputSchema: {},
       annotations: {
@@ -291,15 +294,11 @@ Returns:
       },
     },
     async () => {
-      const output = {
-        webhookEndpoint: `http://localhost:${WEBHOOK_PORT}/webhook`,
-        sourceEndpointPattern: `http://localhost:${WEBHOOK_PORT}/webhook/:source`,
-        healthEndpoint: `http://localhost:${WEBHOOK_PORT}/health`,
-        registeredHandlers: registry.listAll().length,
-        uptimeSeconds: Math.floor(process.uptime()),
-      };
+      const output = await ops.serverInfo();
       return {
-        content: [{ type: "text" as const, text: JSON.stringify(output, null, 2) }],
+        content: [
+          { type: "text" as const, text: JSON.stringify(output, null, 2) },
+        ],
         structuredContent: output,
       };
     }

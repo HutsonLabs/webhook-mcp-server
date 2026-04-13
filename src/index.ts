@@ -11,6 +11,13 @@
  *      listing handlers, viewing the event log, toggling handlers,
  *      and simulating test events.
  *
+ * Multi-instance support:
+ *   When multiple MCP clients (e.g. Claude Desktop + Claude Code) connect,
+ *   each spawns its own process. The first to bind the webhook port becomes
+ *   the "primary" and owns the HTTP server + state. Subsequent instances
+ *   detect the existing primary and run as "secondaries", proxying all
+ *   tool calls to the primary's internal API so state is shared.
+ *
  * To add a new event source:
  *   1. Create a handler in src/handlers/ implementing EventHandler
  *   2. Import it here and register it with the registry
@@ -31,11 +38,18 @@ import express from "express";
 import { HandlerRegistry } from "./registry.js";
 import { EventRouter } from "./router.js";
 import { startWebhookServer } from "./services/webhook-server.js";
+import {
+  LocalWebhookOps,
+  RemoteWebhookOps,
+} from "./services/webhook-ops.js";
 import { registerWebhookTools } from "./tools/webhook-tools.js";
 import { MCP_PORT } from "./constants.js";
 
 // Import handlers
-import { roamRecordingHandler, jiraKbRevisionHandler } from "./handlers/index.js";
+import {
+  roamRecordingHandler,
+  jiraKbRevisionHandler,
+} from "./handlers/index.js";
 
 // ── Bootstrap ────────────────────────────────────────────
 const registry = new HandlerRegistry();
@@ -51,18 +65,27 @@ const mcpServer = new McpServer({
   version: "1.0.0",
 });
 
-// Register MCP tools
-registerWebhookTools(mcpServer, registry, router);
-
 // ── Start services ──────────────────────────────────────────────
 
 // Track servers for graceful shutdown
-let webhookServer: Server | undefined;
+let webhookServer: Server | null = null;
 
 async function start(): Promise<void> {
   const transport = process.env.TRANSPORT || "stdio";
 
-  // 1. Connect MCP transport first (the primary service)
+  // 1. Start the webhook HTTP server to determine primary vs secondary role
+  const { server, isPrimary } = await startWebhookServer(router, registry);
+  webhookServer = server;
+
+  // 2. Create the appropriate ops layer based on role
+  const ops = isPrimary
+    ? new LocalWebhookOps(registry, router)
+    : new RemoteWebhookOps();
+
+  // 3. Register MCP tools (backed by local state or proxied to primary)
+  registerWebhookTools(mcpServer, ops);
+
+  // 4. Connect MCP transport
   if (transport === "http") {
     const app = express();
     app.use(express.json());
@@ -88,16 +111,14 @@ async function start(): Promise<void> {
     console.error("[mcp] MCP server running via stdio");
   }
 
-  // 2. Start the webhook HTTP receiver after MCP is connected
-  webhookServer = await startWebhookServer(router);
-
-  // 3. Log registered handlers once, after everything is up
+  // 5. Log startup summary
+  const role = isPrimary ? "primary" : "secondary";
+  const handlers = registry
+    .listAll()
+    .map((h) => `${h.id} (${h.source}:${h.event})`)
+    .join(", ");
   console.error(
-    "[webhook-mcp-server] Started with handlers:",
-    registry
-      .listAll()
-      .map((h) => `${h.id} (${h.source}:${h.event})`)
-      .join(", ")
+    `[webhook-mcp-server] Started as ${role} with handlers: ${handlers}`
   );
 }
 
@@ -111,7 +132,6 @@ function shutdown(): void {
     });
   }
 
-  // Close MCP server
   mcpServer.close().catch(() => {});
 
   // Give connections a moment to drain, then force exit
